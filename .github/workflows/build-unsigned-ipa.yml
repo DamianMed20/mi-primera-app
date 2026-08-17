@@ -1,0 +1,59 @@
+name: Build iOS IPA (Unsigned)
+
+on:
+  workflow_dispatch:  # Permite ejecutar este workflow manualmente desde la interfaz de GitHub
+
+jobs:
+  build:
+    runs-on: macos-latest  # Usa una máquina virtual de macOS para compilar [citation:2][citation:4][citation:6]
+    steps:
+      - name: Checkout del código
+        uses: actions/checkout@v3
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: 20
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Configurar Expo
+        uses: expo/expo-github-action@v8
+        with:
+          expo-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}  # Usa el token que configuraste
+
+      - name: Prebuild para iOS (Genera el proyecto nativo)
+        run: npx expo prebuild --platform ios --clean
+
+      - name: Compilar el IPA sin firmar
+        run: |
+          # Encuentra el nombre del proyecto automáticamente
+          PROJECT_NAME=$(ls ios | grep .xcworkspace | sed 's/\.xcworkspace//')
+          echo "Proyecto encontrado: $PROJECT_NAME"
+
+          # Genera el .app compilando para dispositivo real (iphoneos) sin firmar
+          xcodebuild -workspace "./ios/$PROJECT_NAME.xcworkspace" \
+            -scheme "$PROJECT_NAME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath ./build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            OTHER_CODE_SIGN_FLAGS="--sign -" \
+            archive -archivePath "./build/$PROJECT_NAME.xcarchive"
+
+          # Crea la carpeta Payload y prepara el .app
+          mkdir -p Payload
+          cp -r "./build/$PROJECT_NAME.xcarchive/Products/Applications/$PROJECT_NAME.app" ./Payload/
+
+          # Empaqueta el .app dentro de un .ipa
+          zip -r "$PROJECT_NAME.ipa" Payload
+        shell: bash
+
+      - name: Subir el IPA como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-unsigned-ipa
+          path: ./*.ipa  # Sube el archivo .ipa generado a la interfaz de GitHub para descargarlo [citation:2]
